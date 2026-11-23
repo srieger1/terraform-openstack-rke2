@@ -90,6 +90,30 @@ sudo systemctl start rke2-server
 sudo reboot
 ```
 
+## LoadBalancer port cleanup on destroy
+
+When Octavia intermittently fails to create a load balancer (HTTP 500
+`"None does not appear to be an IPv4 or IPv6 address"`), it leaks the already
+allocated VIP port (`octavia-lb-<lb-id>`, empty device owner) into the
+cluster subnet; the cloud controller manager additionally leaks the per-service
+security group `lb-sg-<service-uid>-*` in the same failure path (see
+[kubernetes/cloud-provider-openstack#3279](https://github.com/kubernetes/cloud-provider-openstack/issues/3279)).
+The leaked ports are harmless to the running cluster, but they block
+`terraform destroy` with Neutron's *"subnet has ports and cannot be deleted"*.
+
+The module therefore runs
+[scripts/cleanup-orphan-octavia-ports.sh](scripts/cleanup-orphan-octavia-ports.sh)
+before the agents subnet is deleted. It removes only ports that are provably
+orphaned: a fixed IP in the subnet, no compute/router/amphora device owner,
+and a referenced load balancer that no longer exists (404). Ports of active
+load balancers are never touched. The guard requires the `openstack` CLI plus
+working credentials (`OS_CLOUD` or a `clouds.yaml` in the terraform working
+directory) on the host running `terraform destroy`; it can be disabled with
+`ff_cleanup_orphan_lb_ports = false`. Until both upstream bugs are fixed and
+deployed on your cloud, every failed load balancer creation retry leaks one
+port, so leftovers from before this guard may still require a one-time manual
+`openstack port delete`.
+
 ## Infomaniak OpenStack
 
 A stable, performant and fully equipped Kubernetes cluster in Switzerland for as

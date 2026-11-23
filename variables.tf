@@ -368,6 +368,12 @@ variable "ff_lb_subnets_compat" {
   description = "Enable backward compatibility for existing Load Balancers in the legacy LB subnet"
 }
 
+variable "ff_cleanup_orphan_lb_ports" {
+  type        = bool
+  default     = true
+  description = "During destroy, remove orphaned octavia load balancer ports from the agents subnet (upstream bug in octavia/ccm leaks ports on failed load balancer creation, see scripts/cleanup-orphan-octavia-ports.sh). Requires openstack CLI and credentials on the host running terraform destroy."
+}
+
 variable "ff_autoremove_agent" {
   type    = string
   default = null

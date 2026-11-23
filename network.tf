@@ -19,6 +19,31 @@ resource "openstack_networking_subnet_v2" "agents" {
   dns_nameservers = var.dns_nameservers4
 }
 
+# Upstream bugs in Octavia and the OpenStack cloud controller manager leak
+# orphaned load balancer ports into the agents subnet when a Kubernetes
+# LoadBalancer Service is created while Octavia fails intermittently (see
+# scripts/cleanup-orphan-octavia-ports.sh for details). The leaked ports
+# block deletion of the subnet during terraform destroy. This guard is
+# destroyed before the subnet (dependents go first, after all attached
+# instances, ports and router interfaces are already gone) and removes only
+# provably orphaned octavia ports (empty device owner, referenced load
+# balancer gone). It needs the openstack CLI and valid credentials
+# (OS_CLOUD or clouds.yaml in the terraform working directory) on the host
+# running terraform destroy.
+resource "terraform_data" "octavia_port_cleanup" {
+  count = var.ff_cleanup_orphan_lb_ports ? 1 : 0
+
+  # captured at create time, so the destroy-time provisioner below does not
+  # need to reference another resource (not allowed there)
+  triggers_replace = [openstack_networking_subnet_v2.agents.id]
+
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = ["/usr/bin/env", "bash", "-c"]
+    command     = "${path.module}/scripts/cleanup-orphan-octavia-ports.sh ${self.triggers_replace[0]}"
+  }
+}
+
 resource "openstack_networking_subnet_v2" "lb" {
   count           = var.ff_lb_subnets_compat ? 1 : 0
   name            = "${var.name}-lb-subnet"
