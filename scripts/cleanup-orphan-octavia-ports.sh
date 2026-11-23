@@ -1,46 +1,50 @@
 #!/usr/bin/env bash
-# Remove orphaned Octavia load balancer ports from a Neutron subnet.
+# Remove orphaned Octavia load balancer VIP ports from a Neutron subnet.
 #
 # Why this exists
 # ---------------
 # Kubernetes Services of type LoadBalancer create an Octavia load balancer
-# with a VIP port in the cluster subnet (see the CCM cloud-controller
-# configuration in this module: lb subnet = agents subnet). Two upstream
-# bugs leak resources into the subnet when a load balancer creation fails:
+# with a VIP port in the cluster subnet (the cloud-controller-manager
+# configuration in this module uses the agents subnet). The Octavia API
+# allocates the VIP port synchronously in the API process
+# (AmphoraProviderDriver.create_vip_port -> network driver allocate_vip).
+# When the load balancer creation subsequently fails, the API returns 500
+# and the already allocated VIP port is leaked: the worker-side flow (whose
+# AllocateVIP task would deallocate the port on revert) never starts, and
+# the API path has no cleanup of its own.
 #
-# 1. Octavia (server side) intermittently fails load balancer creation with
-#    HTTP 500 `{"faultstring": "None does not appear to be an IPv4 or IPv6
-#    address"}` AFTER the VIP port has already been allocated. The taskflow
-#    revert removes the load balancer record, but not the port, leaking a
-#    port named `octavia-lb-<lb-id>` with an empty device_owner. Observed on
-#    2026-11-19 (kolla-ansible based lab cloud): four failed creation
-#    attempts, four leaked ports, timestamps matching the CCM retry log
-#    one-to-one. Exact failing task/stack trace is only visible in the
-#    octavia-worker logs on the cloud side. Until fixed and deployed there,
-#    every CCM creation retry leaks one port.
+# Observed on 2026-11-19: four failed creation attempts
+# (HTTP 500, faultstring "None does not appear to be an IPv4 or IPv6
+# address", i.e. an unhandled ipaddress.ip_address(None) somewhere after
+# the port was created), four leaked ports, port creation timestamps
+# matching the CCM retry log one-to-one. Each leaked port:
 #
-# 2. cloud-provider-openstack (CCM) leaks the per-service security group
-#    `lb-sg-<service-uid>-*` in the same failed-creation path, see upstream
-#    issue https://github.com/kubernetes/cloud-provider-openstack/issues/3279
-#    (with `manage-security-groups = true`, as configured in this module).
-#    Security groups do not block subnet deletion, so this script
-#    intentionally leaves them alone.
+#   name:        octavia-lb-<lb-id>          (the load balancer no longer
+#                exists, so <lb-id> resolves to 404 in Octavia)
+#   device_owner Octavia
+#   device_id    lb-<lb-id>
 #
-# The leaked ports keep `terraform destroy` from deleting the subnet
-# (Neutron refuses: subnet still has ports attached). This script deletes
-# ONLY ports that satisfy ALL of the following:
+# Every failed creation retry of the cloud controller manager leaks one
+# such port. The leaked ports block `terraform destroy` from deleting the
+# subnet (Neutron refuses while ports are attached).
 #
+# Related upstream leaks, intentionally NOT handled here:
+#   - CCM leaks the per-service security group lb-sg-<service-uid>-* in the
+#     same failure path, see
+#     https://github.com/kubernetes/cloud-provider-openstack/issues/3279
+#     (security groups do not block subnet deletion).
+#   - Amphora pool member / VRRP ports (device_owner "Octavia", but named
+#     octavia-lb-member-* / octavia-lb-vrrp-*) are cleaned up by Octavia
+#     itself on load balancer deletion.
+#
+# This script deletes ONLY ports that satisfy ALL of the following:
 #   - a fixed IP in the given subnet
-#   - device_owner is empty, or "neutron:LOADBALANCERV2"
-#     (leaked VIP ports have no owner; the legacy Neutron LBaaS v2 plugin
-#     uses "neutron:LOADBALANCERV2" -- both owners are never used by
-#     compute instances, routers or amphorae)
-#   - the load balancer referenced by the port (name suffix for VIP ports,
-#     device_id for LBaaS v2 ports) no longer exists (HTTP 404 in Octavia)
-#
-# Everything else is left untouched, so active load balancers keep working.
-# Ports of amphora pool members (device_owner "octavia") are out of scope:
-# they are cleaned up by Octavia itself on load balancer deletion.
+#   - device_owner is "Octavia" or "neutron:LOADBALANCERV2" (the two port
+#     styles of Octavia VIPs; compute instances, routers and amphora member
+#     ports never use these combinations)
+#   - the name/device_id pattern of a VIP port and the embedded load
+#     balancer id match
+#   - the referenced load balancer no longer exists (HTTP 404 in Octavia)
 #
 # Requirements at terraform destroy time: openstack CLI
 # (python-openstackclient), curl, jq, and working OpenStack credentials
@@ -79,48 +83,64 @@ if [[ -z "$endpoint" ]]; then
 fi
 endpoint="${endpoint%/}"
 
-lb_exists() {
-  local lb_id=$1 code
-  code=$(curl -s -o /dev/null -w '%{http_code}' \
-    -H "X-Auth-Token: $token" "$endpoint/v2.0/lbaas/loadbalancers/$lb_id")
-  [[ "$code" == "200" ]]
+lb_status() {
+  # HTTP status of the load balancer lookup; anything but an explicit 200
+  # (LB exists) or 404 (LB gone) is treated as "unknown" and never deleted
+  curl -s -o /dev/null -w '%{http_code}' \
+    -H "X-Auth-Token: $token" "$endpoint/v2.0/lbaas/loadbalancers/$1"
 }
 
-# Candidate ports: fixed IP in the subnet, no compute/router/amphora owner,
-# and the owning load balancer can be determined unambiguously.
-candidates=$(openstack port list --fixed-ip subnet="$subnet_id" -f json | jq -r '
-  .[]
-  | ((."Device Owner") // "") as $owner
-  | ((."Device ID") // "") as $device_id
-  | ((."Name") // "") as $name
-  | select($owner == "" and $device_id == "" and
-      ($name | test("^octavia-lb-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))) |
-    [.ID, $name, ($name | sub("^octavia-lb-"; ""))]
-  | @tsv
-')
-# additionally: leaked Neutron LBaaS v2 VIP ports (owner names the plugin,
-# device_id is the load balancer id)
-candidates+=$'\n'$(openstack port list --fixed-ip subnet="$subnet_id" -f json | jq -r '
-  .[]
-  | select((."Device Owner") // "" == "neutron:LOADBALANCERV2")
-  | select((."Device ID") // "" != "")
-  | [."ID", (."Name" // "-"), ."Device ID"]
-  | @tsv
-')
+uuid_rx='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+# Verify identity via `port show`: the list output does not include
+# device_owner/device_id, and only a consistent name/device_id pair makes
+# a port a provably orphaned VIP port.
+port_identity() {
+  openstack port show "$1" -f json |
+    jq -r '[.device_owner // "", .device_id // ""] | @tsv'
+}
 
 deleted=0
-while IFS=$'\t' read -r port_id port_name lb_id; do
+
+# Octavia VIP ports: name octavia-lb-<lb-id>, device_id lb-<lb-id>
+while IFS=$'\t' read -r port_id port_name; do
   [[ -n "$port_id" ]] || continue
-  if lb_exists "$lb_id"; then
-    echo "keeping port $port_id ($port_name): load balancer $lb_id still exists"
-  elif [[ "$DRY_RUN" == 1 ]]; then
-    echo "dry-run: would delete orphaned port $port_id ($port_name), load balancer $lb_id no longer exists"
+  lb_id=${port_name#octavia-lb-}
+  read -r owner device_id <<< "$(port_identity "$port_id")"
+  code=$(lb_status "$lb_id")
+  if [[ "$owner" == "Octavia" && "$device_id" == "lb-$lb_id" && "$code" == "404" ]]; then
+    if [[ "$DRY_RUN" == 1 ]]; then
+      echo "dry-run: would delete orphaned port $port_id ($port_name), load balancer $lb_id no longer exists"
+    else
+      echo "deleting orphaned port $port_id ($port_name), load balancer $lb_id no longer exists"
+      openstack port delete "$port_id"
+    fi
     deleted=$((deleted + 1))
   else
-    echo "deleting orphaned port $port_id ($port_name), load balancer $lb_id no longer exists"
-    openstack port delete "$port_id"
-    deleted=$((deleted + 1))
+    echo "keeping port $port_id ($port_name): owner=$owner device_id=$device_id lb_http=$code"
   fi
-done <<< "$candidates"
+done < <(openstack port list --device-owner Octavia --fixed-ip subnet="$subnet_id" -f json |
+  jq -r --arg rx "^octavia-lb-$uuid_rx\$" '
+    .[] | select((."Name" // "") | test($rx)) | [."ID", ."Name"] | @tsv')
+
+# Legacy Neutron LBaaS v2 VIP ports: device_id is the load balancer id
+while IFS=$'\t' read -r port_id; do
+  [[ -n "$port_id" ]] || continue
+  read -r owner device_id <<< "$(port_identity "$port_id")"
+  lb_id=$device_id
+  code=$(lb_status "$lb_id")
+  if [[ "$owner" == "neutron:LOADBALANCERV2" && "$lb_id" =~ ^$uuid_rx$ && "$code" == "404" ]]; then
+    if [[ "$DRY_RUN" == 1 ]]; then
+      echo "dry-run: would delete orphaned port $port_id, load balancer $lb_id no longer exists"
+    else
+      echo "deleting orphaned port $port_id, load balancer $lb_id no longer exists"
+      openstack port delete "$port_id"
+    fi
+    deleted=$((deleted + 1))
+  else
+    echo "keeping port $port_id: owner=$owner lb_http=$code"
+  fi
+done < <(openstack port list --device-owner neutron:LOADBALANCERV2 --fixed-ip subnet="$subnet_id" -f json |
+  jq -r '.[] | [."ID"] | @tsv')
 
 echo "octavia port cleanup finished: $deleted orphaned port(s) removed"
