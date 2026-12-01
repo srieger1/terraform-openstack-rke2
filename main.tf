@@ -204,6 +204,8 @@ module "servers" {
   ff_wait_ready       = var.ff_wait_ready
   ff_with_kubeproxy   = var.ff_with_kubeproxy
 
+  apt_mirror = var.apt_mirror
+
   node_taints = each.value.node_taints
   node_labels = each.value.node_labels
   gpu         = {}
@@ -258,6 +260,8 @@ module "agents" {
   ff_autoremove_agent = var.ff_autoremove_agent
   ff_wait_ready       = var.ff_wait_ready
   ff_with_kubeproxy   = var.ff_with_kubeproxy
+
+  apt_mirror = var.apt_mirror
 
   node_taints = each.value.node_taints
   node_labels = each.value.node_labels

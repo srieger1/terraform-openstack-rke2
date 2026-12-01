@@ -78,6 +78,7 @@ resource "openstack_compute_instance_v2" "instance" {
 
   # yamlencode(yamldecode to debug yaml
   user_data = base64encode(templatefile("${path.module}/cloud-init.yaml.tpl", {
+    apt_mirror   = var.apt_mirror
     rke2_token   = var.rke2_token
     rke2_version = var.rke2_version
     rke2_conf    = var.rke2_config != null ? var.rke2_config : ""

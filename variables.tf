@@ -399,6 +399,12 @@ variable "ff_with_kubeproxy" {
   default = false
 }
 
+variable "apt_mirror" {
+  type        = string
+  default     = null
+  description = "Optional apt mirror base URL used by cloud-init on all nodes for the primary and security archives (e.g. \"http://de.archive.ubuntu.com/ubuntu\"). null keeps the image default."
+}
+
 variable "enable_cilium_encryption" {
   type    = bool
   default = false

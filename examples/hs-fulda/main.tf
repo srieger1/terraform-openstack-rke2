@@ -132,6 +132,8 @@ EOF
   }
   #vip_interface       = "ens2"
   dns_nameservers4    = [local.dns_server]
+  # the default mirror of the image (nova.clouds.archive.ubuntu.com) is often slow/503, use a german mirror
+  apt_mirror          = "http://de.archive.ubuntu.com/ubuntu"
   # enable automatically agent removal of the cluster (wait max for 30s)
   ff_autoremove_agent = "30s"
   # rewrite kubeconfig

@@ -93,6 +93,7 @@ locals {
   )
 
   rendered = templatefile("${path.module}/../../node/cloud-init.yaml.tpl", {
+    apt_mirror      = "http://de.archive.ubuntu.com/ubuntu"
     rke2_token      = "token"
     rke2_version    = "v1.35.6+rke2r1"
     rke2_conf       = ""

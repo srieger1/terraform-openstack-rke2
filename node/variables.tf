@@ -239,6 +239,12 @@ variable "ssh_authorized_keys" {
   type = list(string)
 }
 
+variable "apt_mirror" {
+  type        = string
+  default     = null
+  description = "Optional apt mirror base URL for the primary and security archives. null keeps the image default."
+}
+
 variable "ff_autoremove_agent" {
   type = string
 }

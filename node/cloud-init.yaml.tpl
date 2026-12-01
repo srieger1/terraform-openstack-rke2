@@ -12,6 +12,17 @@ fs_setup:
     device: ${rke2_device}
 # no mounts as managed by systemd
 
+%{ if apt_mirror != null ~}
+# use a configurable apt mirror (the image default, e.g. nova.clouds.archive.ubuntu.com, can be slow/unreliable)
+apt:
+  primary:
+    - arches: [default]
+      uri: ${apt_mirror}
+  security:
+    - arches: [default]
+      uri: ${apt_mirror}
+%{ endif ~}
+
 package_update: true
 package_upgrade: true
 # GPU nodes always reboot manually after driver install; do not let cloud-init auto-reboot and race that path. Non-GPU nodes keep the usual behavior.
