@@ -82,6 +82,14 @@ write_files:
   owner: root:root
   content: | 
     maxsize 500M
+# The Ubuntu default of 128 inotify instances is exhausted quickly with many pods per node (kubelet log streaming,
+# log collectors, ...), which leads to "failed to create fsnotify watcher: too many open files"
+- path: /etc/sysctl.d/99-inotify.conf
+  permissions: "0644"
+  owner: root:root
+  content: |
+    fs.inotify.max_user_instances=1024
+    fs.inotify.max_user_watches=524288
 - path: /etc/systemd/system/mnt.mount
   content: |
     [Unit]
@@ -450,6 +458,7 @@ write_files:
 %{ endif }
 
 runcmd:
+  - sysctl --system
   - mkdir -p /mnt /var/lib/rancher/rke2 /var/lib/kubelet /etc/rancher/rke2/config.yaml.d
   - |
     # Kubelet must create Node.spec.providerID so OCCM LB SG reconcile never sees an empty ID.
