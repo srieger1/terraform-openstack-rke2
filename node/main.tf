@@ -137,6 +137,13 @@ resource "openstack_compute_instance_v2" "instance" {
     registries              = var.registries
     gpu                     = var.gpu
   }))
+
+  # user_data is only evaluated on first boot (cloud-init), so a change cannot affect an existing node anyway.
+  # Without this, any change to the cloud-init template would force the replacement of ALL nodes (incl. the control plane).
+  # Newly created or explicitly replaced nodes (e.g., terraform apply -replace=...) still get the current user_data.
+  lifecycle {
+    ignore_changes = [user_data]
+  }
 }
 
 /*
