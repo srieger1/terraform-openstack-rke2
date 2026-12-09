@@ -7,12 +7,11 @@ Compared to the minimal [`examples/hs-fulda`](../hs-fulda) cluster, this example
 ## What gets deployed
 
 - RKE2 cluster: 1 server + 3 agents, flavor `m1.medium`, Ubuntu 26.04
-- Deployed automatically by the module from its own templates: OpenStack cloud controller manager, Cinder CSI driver (storage classes `csi-cinder-retain` / `csi-cinder-delete`), Velero with etcd backups
+- Deployed automatically by the module from its own templates: OpenStack cloud controller manager, Cinder CSI driver (storage classes `csi-cinder-retain` / `csi-cinder-delete`), Velero with etcd backups, and the `csi-cinder-snapclass` VolumeSnapshotClass
 - Deployed from this example's `manifests/` folder:
   - **Argo CD** (`argocd.yaml`): chart `argo-cd` 10.20.6, `LoadBalancer` service, plus `argocd-apps` deploying the **calendar-app** (app-of-apps from [hsfulda-gitops-demo](https://github.com/srieger1/hsfulda-gitops-demo), incl. MariaDB with an 8Gi Cinder PVC)
   - **kube-prometheus-stack** (`monitoring.yaml`): Prometheus with `retention: 2d`, Grafana with `LoadBalancer` service and Loki as second data source
   - **Loki + Grafana Alloy** (`logging.yaml`): log storage (48h retention) and log shipping
-  - **VolumeSnapshotClass** (`csi-cinder-snapclass.yaml`)
 
 ## Usage
 
