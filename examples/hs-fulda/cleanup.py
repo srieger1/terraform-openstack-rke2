@@ -35,6 +35,13 @@ directory, as used by the terraform example in this directory).
 
 WARNING: deletion is destructive and cannot be undone. The confirmation
 prompt requires typing the cluster name pattern.
+
+NOTE: the script deletes OpenStack resources behind terraform's back, so
+the local terraform state afterwards references resources that no longer
+exist and the next `terraform apply`/`destroy` fails while refreshing
+them. Delete the state files afterwards and start fresh:
+
+    rm terraform.tfstate terraform.tfstate.backup
 """
 
 import argparse
@@ -270,10 +277,12 @@ def execute_plan(conn, plan, wait_timeout):
                           file=sys.stderr)
         elif category.startswith("Volumes"):
             for _, volume in items:
-                # force=True detaches stale attachments from deleted instances
+                # No force=True: the force-delete extension needs the admin
+                # policy volume:force_delete and fails with 403 for normal
+                # users (403: "Policy doesn't allow volume:force_delete").
                 attempt(category, volume.name or volume.id,
                         lambda v=volume: conn.block_storage.delete_volume(
-                            v, force=True, ignore_missing=True))
+                            v, ignore_missing=True))
         else:
             for _, resource in items:
                 display = getattr(resource, "name", None) or resource.id
