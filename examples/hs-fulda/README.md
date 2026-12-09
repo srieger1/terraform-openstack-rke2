@@ -2,6 +2,8 @@
 
 This guide outlines the steps to set up an RKE2 Kubernetes cluster on OpenStack using OpenTofu (Terraform), based on [this repository](https://github.com/zifeo/tofu-openstack-rke2). 🚀
 
+> For a complete application stack example (Argo CD with the calendar-app, Prometheus/Grafana monitoring, Loki logging) on a bigger 3-worker cluster, see [`examples/calendar-app-full-stack`](../calendar-app-full-stack). Both examples use the same cluster name and cannot run in parallel with the same project credentials.
+
 ## Usage
 
 ### Requirements

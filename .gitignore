@@ -9,3 +9,4 @@ crash.log
 __pycache__/
 *.py[cod]
 .pytest_cache/
+clouds.yaml

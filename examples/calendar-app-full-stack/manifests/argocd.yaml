@@ -1,0 +1,57 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argocd
+  namespace: kube-system
+
+# Argo CD, equivalent to hsfulda-gitops-demo/argocd-setup/install-argocd.sh
+# see, e.g., https://docs.k3s.io/add-ons/helm
+#
+# Initial admin password (username: admin):
+#   kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+# Remember to change the admin password and delete the argocd-initial-admin-secret after login.
+
+spec:
+  chart: argo-cd
+  repo: https://argoproj.github.io/argo-helm
+  version: 10.20.6
+  targetNamespace: argocd
+  createNamespace: true
+  valuesContent: |-
+    server:
+      service:
+        type: LoadBalancer
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argocd-apps
+  namespace: kube-system
+
+# Argo CD Applications, installed as a separate chart because the Application CRD
+# only exists after the argo-cd chart above is installed. Until then the helm-controller
+# install job fails and is retried automatically.
+
+spec:
+  chart: argocd-apps
+  repo: https://argoproj.github.io/argo-helm
+  version: 2.0.10
+  targetNamespace: argocd
+  valuesContent: |-
+    applications:
+      calendar-app:
+        namespace: argocd
+        project: default
+        source:
+          repoURL: https://github.com/srieger1/hsfulda-gitops-demo
+          targetRevision: HEAD
+          path: calendar-argo
+        # calendar-argo contains another Argo CD Application (app-of-apps) which has to
+        # live in the argocd namespace; it deploys the app itself into namespace calendar-app
+        destination:
+          server: https://kubernetes.default.svc
+          namespace: argocd
+        syncPolicy:
+          automated: {}
+          syncOptions:
+            - CreateNamespace=true
