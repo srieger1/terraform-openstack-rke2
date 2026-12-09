@@ -1,12 +1,3 @@
-###########################################################
-#
-# Author: Lucas Immanuel Nickel, Sebastian Rieger
-# Date: November 16, 2024
-# Remark: This code is not production ready as it disables certificate checks by default
-# and sets kubeconfig file access to 644 instead of default 600
-#
-###########################################################
-
 locals {
     ###########################################################
     #
