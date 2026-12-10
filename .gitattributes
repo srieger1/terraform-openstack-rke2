@@ -1,0 +1,6 @@
+# Force LF on checkout so Windows clones (core.autocrlf=true) do not break
+# scripts embedded into cloud-init user_data via terraform `file()`.
+*.sh   text eol=lf
+*.tpl  text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
