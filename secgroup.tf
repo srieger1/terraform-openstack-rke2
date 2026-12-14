@@ -73,6 +73,11 @@ resource "openstack_networking_secgroup_rule_v2" "default" {
       { "port" : 4240, "protocol" : "tcp", "from" : "agent", "to" : "server" },
       { "port" : 4240, "protocol" : "tcp", "from" : "server", "to" : "agent" },
       { "port" : 4240, "protocol" : "tcp", "from" : "agent", "to" : "agent" },
+      # hubble server (hubble-relay -> cilium agents)
+      { "port" : 4244, "protocol" : "tcp", "from" : "server", "to" : "server" },
+      { "port" : 4244, "protocol" : "tcp", "from" : "agent", "to" : "server" },
+      { "port" : 4244, "protocol" : "tcp", "from" : "server", "to" : "agent" },
+      { "port" : 4244, "protocol" : "tcp", "from" : "agent", "to" : "agent" },
       { "port" : 0, "protocol" : "icmp", "from" : "server", "to" : "server" },
       { "port" : 0, "protocol" : "icmp", "from" : "agent", "to" : "server" },
       { "port" : 0, "protocol" : "icmp", "from" : "server", "to" : "agent" },

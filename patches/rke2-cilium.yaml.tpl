@@ -36,6 +36,8 @@ hubble:
       - kafka
       - port-distribution
       - tcp
+  ui:
+    enabled: true
   relay:
     enabled: true
     resources:
